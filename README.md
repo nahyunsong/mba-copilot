@@ -9,6 +9,7 @@ Your personal AI assistant for MBA coursework. Upload your course materials and 
 ## Table of Contents
 
 - [Quick Start (For Students)](#quick-start-for-students)
+- [Cheat Sheet Generator](#cheat-sheet-generator)
 - [Ideas for Extending Your Copilot](#ideas-for-extending-your-copilot)
 - [For Instructors: Complete Setup](#for-instructors-complete-setup)
 - [Local Development](#local-development)
@@ -185,6 +186,41 @@ If GitHub reports conflicts, one of your edits overlaps the update. Choose **Ope
 - **Relevance:** how closely a passage matches your question, shown as a percentage under **Sources Used**.
 
 ---
+
+## Cheat Sheet Generator
+
+Turns your documents into a dense one- or two-page study sheet. Click **Cheat sheet** at the
+top of the chat, choose what to cover, click **Generate**, then **Download PDF**.
+([Example made from three made-up sample documents](docs/cheat-sheet-example.png).)
+
+| Setting | Choices |
+| --- | --- |
+| **Cover** | All documents, one folder, or documents you tick in the panel |
+| **Pages** | 1 (default) or 2 |
+| **Paper** and **Layout** | Letter (default) or A4; portrait or landscape |
+| **Focus** | Optional, such as "midterm: weeks 1–6, emphasize regression" |
+
+In the list of concepts you can **pin** one (never cut) or **remove** it, then click
+**Regenerate**. Each shows the document and page or slide it came from; the PDF leaves these
+out to save space. The model is the one chosen in **Settings**.
+
+**How it fits the page.** It starts at 8pt with 0.3in margins and, while the sheet is too long,
+tightens line spacing, then margins (down to 0.2in), then type (down to 6pt). After that it
+shortens and then drops the lowest-ranked concepts, and lists what it cut. A short sheet gets
+larger type, up to 10pt. Concepts rank higher when they come up often, sit in headings or slide
+titles, have formulas or examples from the course, or match your focus.
+
+**Before you rely on it**
+
+- Check formulas and numbers against your documents. Numbers that aren't in the text the AI
+  read are removed, but that can't prove a formula is right, and it can miss a concept.
+- Examples marked **illustrative** may be made up. Some examples from your course carry the
+  label too.
+- It reads every passage of the documents you choose, so one sheet uses much more of your AI
+  key's credit than a question does.
+- PDFs uploaded before this feature was added have no saved page numbers: upload them again to
+  get page citations. Word files are cited by file name only.
+- Scanned pages, and formulas or charts saved as pictures, can't be read.
 
 ## Ideas for Extending Your Copilot
 
