@@ -236,14 +236,15 @@ def _extract_pdf_text_best_fidelity(content: bytes) -> str:
 
     - get_text("blocks") -> includes bounding boxes
     - sort blocks by y then x with a small y tolerance to keep lines aligned
-    - preserve page boundaries
+    - preserve page boundaries, each page headed "--- Page N ---" (like slides), so
+      passages can be cited by page
     """
     doc = fitz.open(stream=content, filetype="pdf")
     try:
         pages_out: list[str] = []
         y_tol = 3.0  # points
 
-        for page in doc:
+        for number, page in enumerate(doc, start=1):
             blocks: Any = page.get_text("blocks")
             clean_blocks: list[Any] = []
 
@@ -260,7 +261,7 @@ def _extract_pdf_text_best_fidelity(content: bytes) -> str:
 
             page_text = "\n".join(str(b[4]).rstrip() for b in clean_blocks).strip()
             if page_text:
-                pages_out.append(page_text)
+                pages_out.append(f"--- Page {number} ---\n{page_text}")
 
         return "\n\n".join(pages_out).strip()
     finally:
