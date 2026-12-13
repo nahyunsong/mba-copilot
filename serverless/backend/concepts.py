@@ -36,7 +36,8 @@ You build exam cheat sheets from course material. List every distinct concept, f
 method or formula the excerpt teaches: each gets its own entry, including variants (such as an
 adjusted measure) and short ones. Only if there are more than {CONCEPTS_PER_BATCH}, keep the
 {CONCEPTS_PER_BATCH} most useful in an exam. Skip course logistics, anecdotes and references.
-If nothing qualifies, return an empty list.
+A formula's own terms (such as a sum of squares or a standard error) belong in that
+formula's entry, not in entries of their own. If nothing qualifies, return an empty list.
 
 Reply with JSON only:
 {{"concepts": [{{
@@ -64,10 +65,10 @@ You organise the concepts of an exam cheat sheet. You get one concept per line:
 "number | name | definition".
 
 Reply with JSON only:
-{"topics": [{"name": "short topic header", "ids": [numbers]}], "same": [[numbers], ...]}
+{"topics": [{"name": "short topic header", "ids": [numbers]}]}
 
 Put every number in exactly one topic, using few, broad topics, in the order a course would
-teach them. "same" lists only groups that are one concept under different names."""
+teach them."""
 
 
 def stitch(passages: list[str]) -> str:
@@ -286,12 +287,35 @@ def _ids(value: Any, count: int) -> list[int]:
     return [i for i in value if isinstance(i, int) and 0 <= i < count]
 
 
+def _group_by_name(found: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Sightings of one concept: the same name, or its abbreviation ("NPV").
+
+    Names decide this, not the model: it called different things the same, such as
+    R-squared and adjusted R-squared, and one of them vanished from the sheet.
+    """
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for concept in found:
+        groups.setdefault(_key(concept["name"]), []).append(concept)
+
+    short: dict[str, str] = {}  # abbreviation -> the full name's key
+    for key, group in groups.items():
+        for concept in group:
+            bracket = re.search(r"\(([^)]+)\)", concept["name"])
+            if bracket:
+                short.setdefault(_key(bracket.group(1)), key)
+        words = key.split()
+        if len(words) > 2:
+            short.setdefault(_key("".join(w[0] for w in words)), key)
+
+    for abbreviation, key in short.items():
+        if abbreviation != key and abbreviation in groups and key in groups:
+            groups[key] += groups.pop(abbreviation)
+    return list(groups.values())
+
+
 def organize(found: list[dict[str, Any]], *, complete: Complete) -> list[dict[str, Any]]:
     """Merge repeats, rank, and group into topics: the sheet's concepts in reading order."""
-    by_name: dict[str, list[dict[str, Any]]] = {}
-    for concept in found:
-        by_name.setdefault(_key(concept["name"]), []).append(concept)
-    merged = sorted((_merge(group) for group in by_name.values()), key=score, reverse=True)
+    merged = sorted(map(_merge, _group_by_name(found)), key=score, reverse=True)
     merged = merged[:MAX_CANDIDATES]
     if not merged:
         return []
@@ -308,13 +332,6 @@ def organize(found: list[dict[str, Any]], *, complete: Complete) -> list[dict[st
         )
     )
 
-    gone: set[int] = set()
-    for group in reply.get("same") or []:
-        same = sorted({i for i in _ids(group, len(merged)) if i not in gone})
-        if len(same) > 1:
-            merged[same[0]] = _merge([merged[i] for i in same])
-            gone.update(same[1:])
-
     topics: dict[int, str] = {}
     for topic in reply.get("topics") or []:
         if isinstance(topic, dict):
@@ -326,7 +343,6 @@ def organize(found: list[dict[str, Any]], *, complete: Complete) -> list[dict[st
     ranked = [
         {**concept, "id": f"c{i}", "topic": topics.get(i) or "Other", "score": score(concept)}
         for i, concept in enumerate(merged)
-        if i not in gone
     ]
     ranked.sort(key=lambda c: (order.get(str(c["topic"]), len(order)), -score(c)))
     return ranked

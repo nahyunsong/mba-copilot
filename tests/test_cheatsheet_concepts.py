@@ -113,7 +113,7 @@ def test_repeats_merge_and_focus_and_headings_rank_first() -> None:
 
     ranked = concepts.organize(
         seen,
-        complete=lambda _: 'Sure: {"topics": [{"name": "Decisions", "ids": [0, 1]}], "same": []}',
+        complete=lambda _: 'Sure: {"topics": [{"name": "Decisions", "ids": [0, 1]}]}',
     )
 
     assert [(c["name"], c["topic"]) for c in ranked] == [
@@ -121,6 +121,23 @@ def test_repeats_merge_and_focus_and_headings_rank_first() -> None:
         ("Sunk costs", "Decisions"),
     ]
     assert ranked[1]["mentions"] == 4
+
+
+def test_abbreviations_merge_but_the_model_cannot_merge_different_concepts() -> None:
+    seen = [
+        entry(name="Net present value"),
+        entry(name="NPV"),
+        entry(name="R-squared"),
+        entry(name="Adjusted R-squared"),
+    ]
+
+    ranked = concepts.organize(seen, complete=lambda _: '{"topics": [], "same": [[0, 1, 2]]}')
+
+    assert sorted(c["name"] for c in ranked) == [
+        "Adjusted R-squared",
+        "Net present value",
+        "R-squared",
+    ]
 
 
 def test_an_unusable_grouping_reply_keeps_every_concept() -> None:
