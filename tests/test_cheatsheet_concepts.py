@@ -59,6 +59,26 @@ def test_numbers_the_documents_lack_are_not_passed_off_as_theirs() -> None:
     assert concepts.ground(entry(definition="always 42 units"), TEXT, 0) is None
 
 
+def test_percentages_written_as_decimals_still_count_as_the_courses_numbers() -> None:
+    text = "Perpetuity: with r = 9% and g = 4%, C1 = 5 gives PV = 100."
+    concept = concepts.ground(
+        entry(
+            name="perpetuity",
+            quote="",
+            definition="PV of flows forever",
+            formula="PV = C1/(r - g), r > g; x^2 <= y",
+            example="5/(0.09 - 0.04) = 100",
+        ),
+        text,
+        0,
+    )
+
+    assert concept is not None
+    assert concept["name"] == "Perpetuity"
+    assert concept["formula"] == "PV = C1/(r - g), r > g; x² ≤ y"
+    assert concept["example_source"] == "course"
+
+
 def test_a_concept_the_documents_never_mention_is_dropped() -> None:
     assert concepts.ground(entry(name="Black-Scholes", quote="option price"), TEXT, 0) is None
 

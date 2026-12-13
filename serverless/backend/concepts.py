@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 # first one starts on.
 BATCH_PASSAGES = 6
 LOOKBACK_PASSAGES = 2
-CONCEPTS_PER_BATCH = 8
+CONCEPTS_PER_BATCH = 16
 # The most candidates grouped into topics: more than two dense pages can hold.
 MAX_CANDIDATES = 160
 
@@ -32,16 +32,18 @@ _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _COMMON_NUMBERS = frozenset({"0", "1", "100"})
 
 EXTRACT_PROMPT = f"""\
-You build exam cheat sheets from course material. From the excerpt, pick the at most
-{CONCEPTS_PER_BATCH} concepts, frameworks or methods most worth having in an exam. Skip course
-logistics, anecdotes and references. If nothing qualifies, return an empty list.
+You build exam cheat sheets from course material. List every distinct concept, framework,
+method or formula the excerpt teaches: each gets its own entry, including variants (such as an
+adjusted measure) and short ones. Only if there are more than {CONCEPTS_PER_BATCH}, keep the
+{CONCEPTS_PER_BATCH} most useful in an exam. Skip course logistics, anecdotes and references.
+If nothing qualifies, return an empty list.
 
 Reply with JSON only:
 {{"concepts": [{{
   "name": "short name, as the material calls it",
-  "definition": "one line",
+  "definition": "at most 10 words",
   "formula": "formula or framework steps, or empty",
-  "use": "one line: when to use it, or the common trap",
+  "use": "at most 12 words: when to use it, or the common trap",
   "example": "2-4 short lines applying it, separated by \\n",
   "example_source": "course" if the example is in the excerpt, otherwise "illustrative",
   "quote": "up to 12 consecutive words copied exactly from the excerpt, where it is taught",
@@ -50,7 +52,8 @@ Reply with JSON only:
 }}]}}
 
 Rules:
-- Compressed notation: abbreviations, arrows and symbols, not full sentences.
+- Compressed notation: abbreviations, arrows and symbols, never full sentences. Drop
+  articles and openers such as "A framework for" or "Used to". Don't repeat the name.
 - Plain Unicode for maths (β, Σ, x̄, ², ≤). No LaTeX, no Markdown.
 - Never state a formula or number that the excerpt doesn't support. Only an "illustrative"
   example may use numbers of your own, and keep them simple.
@@ -101,6 +104,37 @@ def _find(phrase: str, text: str) -> int:
     return match.start() if match else -1
 
 
+# Plain-keyboard maths and the symbols they stand for.
+_SYMBOLS = (
+    (re.compile(r"\^2(?!\d)"), "²"),
+    (re.compile(r"\^3(?!\d)"), "³"),
+    (re.compile(r"\+/-"), "±"),
+    (re.compile(r"<="), "≤"),
+    (re.compile(r">="), "≥"),
+    (re.compile(r"->"), "→"),
+    (re.compile(r" \* "), " \u00d7 "),
+)
+
+
+def _tidy(text: str) -> str:
+    for pattern, symbol in _SYMBOLS:
+        text = pattern.sub(symbol, text)
+    return text
+
+
+# Digits that are notation, not facts: exponents (x^2) and indices (b2, CF_3).
+_NOTATION = re.compile(r"\^\d+|(?<=[A-Za-z_])\d+")
+
+
+def _supported(written: str, known: set[str]) -> bool:
+    """Whether every number in ``written`` is in the document, as itself or as a percentage."""
+    percentages = {float(n) for n in known if n.count(".") <= 1}
+    return all(
+        n in known or (n.count(".") <= 1 and round(float(n) * 100, 6) in percentages)
+        for n in _numbers(_NOTATION.sub("", written))
+    )
+
+
 def _numbers(text: str) -> set[str]:
     return {n.replace(",", "") for n in _NUMBER.findall(text)} - _COMMON_NUMBERS
 
@@ -149,19 +183,23 @@ def ground(entry: Any, text: str, excerpt_start: int) -> dict[str, Any] | None:
         return None
 
     known = _numbers(_MARKER.sub("", excerpt))
-    if not _numbers(concept["definition"]) <= known:
+    if not _supported(concept["definition"], known):
         return None
     for field in ("formula", "use"):
-        if not _numbers(concept[field]) <= known:
+        if not _supported(concept[field], known):
             concept[field] = ""
 
-    sourced = entry.get("example_source") == "course" and _numbers(concept["example"]) <= known
+    sourced = entry.get("example_source") == "course" and _supported(concept["example"], known)
     concept["example_source"] = "course" if sourced else "illustrative"
     concept["location"] = _location(text, excerpt_start + position)
     concept["mentions"] = len(re.findall(re.escape(concept["name"]), excerpt, re.IGNORECASE))
     concept["heading"] = bool(entry.get("heading")) or _in_heading(concept["name"], excerpt)
     focus = entry.get("focus")
     concept["focus"] = focus if focus in (0, 1, 2) else 0
+    # Only now: the searches above need the wording as the document has it.
+    for field in FIELDS:
+        concept[field] = _tidy(concept[field])
+    concept["name"] = concept["name"][0].upper() + concept["name"][1:]
     return concept
 
 

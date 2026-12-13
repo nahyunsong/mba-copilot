@@ -1302,7 +1302,7 @@ def cheatsheet_extract(request: CheatSheetExtractRequest) -> dict[str, Any]:
             [passages[i] for i in range(request.start, end) if i in passages],
             filename=request.filename,
             focus=request.focus,
-            complete=_completer(request.chat_model, 3500),
+            complete=_completer(request.chat_model, 6000),
         )
         return {"concepts": found, "next": end if end < request.total_chunks else None}
     except Exception as e:
