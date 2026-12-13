@@ -3,6 +3,7 @@
 import {
   ChevronDown,
   ChevronRight,
+  FileSpreadsheet,
   FileText,
   FolderUp,
   Menu,
@@ -16,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDropzone, type DropEvent } from 'react-dropzone';
 import ReactMarkdown from 'react-markdown';
+import CheatSheetPanel from './components/CheatSheetPanel';
 import DocumentTree from './components/DocumentTree';
 import PasswordGate from './components/PasswordGate';
 import SetupDiagnostics from './components/SetupDiagnostics';
@@ -139,6 +141,7 @@ export default function Home() {
   const [isResizing, setIsResizing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [settings, setSettings] = useState<ChatSettings>(DEFAULT_SETTINGS);
   const [expandedSources, setExpandedSources] = useState<Set<number>>(new Set());
@@ -746,6 +749,13 @@ export default function Home() {
           onSave={setSettings}
         />
 
+        <CheatSheetPanel
+          isOpen={cheatSheetOpen}
+          onClose={() => setCheatSheetOpen(false)}
+          documents={documents}
+          settings={settings}
+        />
+
         {/* Sidebar */}
         <aside
           className="bg-white border-r border-slate-200 flex flex-col overflow-hidden flex-shrink-0 relative"
@@ -905,6 +915,14 @@ export default function Home() {
               title="New Chat"
             >
               <MessageSquarePlus className="w-5 h-5 text-slate-600" />
+            </button>
+            <button
+              onClick={() => setCheatSheetOpen(true)}
+              className="flex items-center gap-2 p-2 hover:bg-slate-100 rounded-lg transition-colors text-sm text-slate-600"
+              title="Cheat sheet"
+            >
+              <FileSpreadsheet className="w-5 h-5" />
+              <span className="hidden sm:inline">Cheat sheet</span>
             </button>
             <button
               onClick={() => setSettingsOpen(true)}

@@ -59,6 +59,35 @@ export interface DocumentsResponse {
   documents: Document[];
 }
 
+/** One entry of a cheat sheet, from /cheatsheet/organize. */
+export interface Concept {
+  id: string;
+  name: string;
+  topic: string;
+  filename: string;
+  location: string; // "p. 3", "slide 4", or empty when unknown
+  pinned?: boolean;
+  definition: string;
+  formula: string;
+  use: string;
+  example: string;
+  example_source: 'course' | 'illustrative';
+  score: number;
+}
+
+/** A laid-out sheet, from /cheatsheet/render. */
+export interface CheatSheet {
+  pdf: string; // base64
+  images: string[]; // base64 PNG, one per page
+  pages: number;
+  fits: boolean;
+  font: number;
+  margin: number;
+  columns: number;
+  cut: string[];
+  shortened: string[];
+}
+
 export interface DiagnosticsCheck {
   name: string;
   ok: boolean;
