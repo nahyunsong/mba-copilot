@@ -5,6 +5,7 @@ A RAG-powered document Q&A system for MBA students.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import io
@@ -16,7 +17,7 @@ import re
 import string
 import time
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 from urllib.parse import urlparse
 
 import fitz  # PyMuPDF
@@ -27,7 +28,9 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pptx import Presentation
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from serverless.backend import concepts, layout
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -244,7 +247,8 @@ def _extract_pdf_text_best_fidelity(content: bytes) -> str:
         pages_out: list[str] = []
         y_tol = 3.0  # points
 
-        for number, page in enumerate(doc, start=1):
+        for number in range(1, doc.page_count + 1):
+            page = doc[number - 1]
             blocks: Any = page.get_text("blocks")
             clean_blocks: list[Any] = []
 
@@ -1223,6 +1227,118 @@ async def embed_batch(request: dict[str, Any]) -> dict[str, Any]:
     except Exception as e:
         logger.exception("Error embedding batch")
         raise HTTPException(status_code=500, detail="Failed to embed the batch.") from e
+
+
+# =============================================================================
+# Cheat sheet
+# =============================================================================
+# The browser drives it in steps, like an upload, so each request stays short: one
+# /cheatsheet/extract per batch of passages, then /organize, then /render (no model
+# call, so pinning and removing concepts is quick).
+
+
+class CheatSheetExtractRequest(BaseModel):
+    """One batch of one document's passages to read for concepts."""
+
+    document_id: str
+    filename: str
+    start: int = Field(ge=0)
+    total_chunks: int = Field(ge=1)
+    focus: str = Field(default="", max_length=500)
+    chat_model: str = "gpt-4o-mini"
+
+
+class CheatSheetOrganizeRequest(BaseModel):
+    """Every concept found, to merge, rank and group."""
+
+    concepts: list[dict[str, Any]] = Field(max_length=3000)
+    chat_model: str = "gpt-4o-mini"
+
+
+class CheatSheetRenderRequest(BaseModel):
+    """The concepts to print, in reading order, and the paper to print them on."""
+
+    concepts: list[dict[str, Any]] = Field(min_length=1, max_length=400)
+    paper: Literal["letter", "a4"] = "letter"
+    landscape: bool = False
+    page_limit: int = Field(default=1, ge=1, le=2)
+
+
+def fetch_passages(document_id: str, first: int, end: int) -> dict[int, str]:
+    """The stored text of a document's passages ``first`` to ``end - 1``, by position."""
+    ids = [f"{document_id}_chunk_{i}" for i in range(first, end)]
+    vectors = get_pinecone_index().fetch(ids=ids).vectors
+    return {
+        i: str((vectors[id_].metadata or {}).get("text", ""))
+        for i, id_ in zip(range(first, end), ids, strict=True)
+        if id_ in vectors
+    }
+
+
+def _completer(chat_model: str, max_tokens: int) -> Callable[[list[dict[str, str]]], str]:
+    """The chat model as ``concepts`` calls it."""
+
+    def complete(messages: list[dict[str, str]]) -> str:
+        response = get_openai().chat.completions.create(
+            model=chat_model,
+            messages=cast("list[ChatCompletionMessageParam]", messages),
+            temperature=0.2,
+            max_tokens=max_tokens,
+        )
+        return response.choices[0].message.content or ""
+
+    return complete
+
+
+@app.post("/cheatsheet/extract")
+def cheatsheet_extract(request: CheatSheetExtractRequest) -> dict[str, Any]:
+    """Read one batch of passages and return the concepts in it."""
+    try:
+        end = min(request.start + concepts.BATCH_PASSAGES, request.total_chunks)
+        first = max(0, request.start - concepts.LOOKBACK_PASSAGES)
+        passages = fetch_passages(request.document_id, first, end)
+        found = concepts.extract(
+            [passages[i] for i in range(first, request.start) if i in passages],
+            [passages[i] for i in range(request.start, end) if i in passages],
+            filename=request.filename,
+            focus=request.focus,
+            complete=_completer(request.chat_model, 3500),
+        )
+        return {"concepts": found, "next": end if end < request.total_chunks else None}
+    except Exception as e:
+        logger.exception("Error extracting concepts from %s", request.document_id)
+        raise HTTPException(status_code=500, detail="Couldn't read the documents.") from e
+
+
+@app.post("/cheatsheet/organize")
+def cheatsheet_organize(request: CheatSheetOrganizeRequest) -> dict[str, Any]:
+    """Merge, rank and group the concepts."""
+    try:
+        return {
+            "concepts": concepts.organize(
+                request.concepts, complete=_completer(request.chat_model, 4000)
+            )
+        }
+    except Exception as e:
+        logger.exception("Error organising concepts")
+        raise HTTPException(status_code=500, detail="Couldn't write the cheat sheet.") from e
+
+
+@app.post("/cheatsheet/render")
+def cheatsheet_render(request: CheatSheetRenderRequest) -> dict[str, Any]:
+    """Fit the concepts to the paper; return the PDF, a preview and what was cut."""
+    try:
+        page = layout.Page(request.paper, request.landscape, request.page_limit)
+        result = layout.fit(request.concepts, page)
+        images = layout.preview_images(result["pdf"])
+        return {
+            **result,
+            "pdf": base64.b64encode(result["pdf"]).decode(),
+            "images": [base64.b64encode(image).decode() for image in images],
+        }
+    except Exception as e:
+        logger.exception("Error laying out the cheat sheet")
+        raise HTTPException(status_code=500, detail="Couldn't lay out the cheat sheet.") from e
 
 
 @app.get("/health")

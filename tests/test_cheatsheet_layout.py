@@ -1,5 +1,8 @@
 """Tests for the cheat sheet's layout and fit loop."""
 
+# ruff: noqa: D103, RUF001
+# Test names say what each test checks, and the maths symbols are the point.
+
 from __future__ import annotations
 
 from typing import Any
@@ -34,7 +37,9 @@ def text_of(pdf: bytes) -> str:
 @pytest.mark.parametrize("paper", layout.PAPERS)
 @pytest.mark.parametrize("landscape", [False, True])
 @pytest.mark.parametrize("limit", [1, 2])
-def test_an_overfull_sheet_is_cut_to_its_page_limit(paper: str, landscape: bool, limit: int) -> None:
+def test_an_overfull_sheet_is_cut_to_its_page_limit(
+    paper: str, landscape: bool, limit: int
+) -> None:
     """Whatever the paper, the PDF stays within the limit and says what it dropped."""
     concepts = [concept(i) for i in range(400)]
 
